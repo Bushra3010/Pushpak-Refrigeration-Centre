@@ -49,8 +49,19 @@ export default function CustomerApp() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
+  // Shop QR code opens /?go=rewards — remember it through login / sign-up, then open Rewards.
+  const goTo = useRef<string | null>(null);
+
   // Returning customers skip splash + login.
   useEffect(() => {
+    try {
+      const url = new URL(window.location.href);
+      if (url.searchParams.get("go") === "rewards") {
+        goTo.current = "rewards";
+        url.searchParams.delete("go");
+        window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+      }
+    } catch { /* ignore bad URL */ }
     const id = readSession();
     if (id) { setMeId(id); setStage("app"); } else setStage("splash");
   }, []);
@@ -65,6 +76,10 @@ export default function CustomerApp() {
 
   // Stale session (e.g. demo reset removed a signed-up customer).
   useEffect(() => { if (stage === "app" && meId && !db.customers.some((c) => c.id === meId)) { writeSession(null); setStage("login"); } }, [stage, meId, db.customers]);
+
+  useEffect(() => {
+    if (stage === "app" && me && goTo.current === "rewards") { goTo.current = null; setTab("home"); setStack([{ k: "rewards" }]); }
+  }, [stage, me]);
 
   const push = (d: Detail) => setStack((s) => [...s, d]);
   const back = () => setStack((s) => s.slice(0, -1));

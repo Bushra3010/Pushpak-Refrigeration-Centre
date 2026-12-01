@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import QRCode from "qrcode";
 import { fmtDateTime, inr, type Customer, type Db } from "../lib/data";
 import {
   CLAIM_STATUSES, LOYALTY_ICON, LOYALTY_KINDS, LOYALTY_KIND_LABEL, balanceOf, earnedOf, isPlaceholderUrl, rulesOf, validateRedeem, validateTask,
@@ -106,6 +107,8 @@ export function LoyaltySection({ db, who, notify }: { db: Db; who: string; notif
           ) },
         ]} />
       </Panel>
+
+      <RewardsQrPanel tasks={tasks.filter((t) => t.enabled)} rules={rules} notify={notify} />
 
       <RulesPanel rules={rules} onSave={(r) => { const e = setLoyaltyRules(r, who); notify(e ? `⚠ ${e}` : "Reward rules saved"); }} />
 
@@ -217,6 +220,77 @@ function MemberModal({ c, mode, balance, rules, history, onClose, onSave }: {
       {history.length === 0 && <p style={{ ...muted, margin: 0 }}>No points yet.</p>}
       {history.slice(0, 8).map((h) => <p key={h.id} style={{ ...muted, margin: "0 0 3px" }}><b style={{ color: h.points > 0 ? "#15803d" : "var(--error-text)" }}>{h.points > 0 ? "+" : ""}{h.points}</b> · {h.text} · {fmtDateTime(h.at)} · {h.by}</p>)}
     </Modal>
+  );
+}
+
+/** Shop QR: scanning opens the customer app straight on the Rewards page (after login / sign-up). */
+function RewardsQrPanel({ tasks, rules, notify }: { tasks: LoyaltyTask[]; rules: LoyaltyRules; notify: (m: string) => void }) {
+  const [url, setUrl] = useState("");
+  const [qr, setQr] = useState<string | null>(null);
+  useEffect(() => { setUrl(`${window.location.origin}/?go=rewards`); }, []);
+  useEffect(() => {
+    if (!url) return;
+    QRCode.toDataURL(url, { width: 720, margin: 2, errorCorrectionLevel: "M", color: { dark: "#111111", light: "#ffffff" } }).then(setQr).catch(() => setQr(null));
+  }, [url]);
+
+  const download = () => {
+    if (!qr) return;
+    const a = document.createElement("a");
+    a.href = qr; a.download = "pushpak-rewards-qr.png"; a.click();
+  };
+  const copy = async () => { try { await navigator.clipboard.writeText(url); notify("Link copied"); } catch { notify("⚠ Could not copy — select the link and copy it"); } };
+  const print = () => {
+    if (!qr) return;
+    const w = window.open("", "_blank", "width=640,height=900");
+    if (!w) { notify("⚠ Allow pop-ups to print the poster"); return; }
+    const esc = (x: string) => x.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+    const rows = tasks.map((t) => `<li><span>${LOYALTY_ICON[t.kind]} ${esc(t.title)}</span><b>+${t.points}</b></li>`).join("");
+    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Pushpak Rewards QR</title>
+<style>
+  @page { size: A5; margin: 10mm; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: Poppins, system-ui, sans-serif; background: #fff; color: #111; }
+  .p { max-width: 520px; margin: 0 auto; border: 4px solid #e8b23a; border-radius: 18px; overflow: hidden; }
+  .top { background: radial-gradient(circle at 80% 20%, #3a3a3a, #0b0b0b 70%); color: #fff; padding: 22px 24px 18px; text-align: center; }
+  .k { font-size: 11px; letter-spacing: .18em; font-weight: 800; color: #e8b23a; }
+  h1 { margin: 6px 0 0; font-size: 34px; line-height: 1.05; color: #f3c35a; }
+  .sub { margin: 8px 0 0; font-size: 14px; color: #ddd; }
+  .qr { display: block; width: 300px; height: 300px; margin: 18px auto 4px; }
+  .scan { text-align: center; font-weight: 800; font-size: 16px; margin: 0; }
+  ul { list-style: none; margin: 14px 24px 0; padding: 0; }
+  li { display: flex; justify-content: space-between; padding: 9px 0; border-top: 1px solid #eee; font-size: 15px; }
+  li b { color: #8a6410; }
+  .foot { margin: 12px 24px 18px; font-size: 12px; color: #555; text-align: center; }
+  @media print { .p { border-width: 3px; } }
+</style></head><body><div class="p">
+  <div class="top"><div class="k">PUSHPAK REFRIGERATION CENTRE</div><h1>Scan &amp; Earn Rewards</h1><p class="sub">Review &amp; follow us — get a discount on your next AC service</p></div>
+  <img class="qr" src="${qr}" alt="QR code" />
+  <p class="scan">📱 Scan with your phone camera</p>
+  <ul>${rows}</ul>
+  <p class="foot">1 point = ₹${rules.rupeePerPoint} off · use ${rules.minRedeem}+ points at billing</p>
+</div><script>window.onload = () => setTimeout(() => window.print(), 300);<\/script></body></html>`);
+    w.document.close();
+  };
+
+  return (
+    <Panel title="Rewards QR — print for your shop / invoice">
+      <div style={{ display: "flex", gap: 20, flexWrap: "wrap", alignItems: "center" }}>
+        <div style={{ width: 180, height: 180, flexShrink: 0, border: "3px solid var(--gold)", borderRadius: 12, padding: 6, background: "#fff", display: "grid", placeItems: "center" }}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          {qr ? <img src={qr} alt="Rewards QR code" style={{ width: "100%", height: "100%" }} /> : <span style={muted}>Making QR…</span>}
+        </div>
+        <div style={{ flex: 1, minWidth: 220 }}>
+          <p style={{ margin: 0, fontSize: 14 }}>Customers scan this with their phone camera → the Pushpak app opens on the <b>Rewards</b> page (new customers log in / sign up first, then land there).</p>
+          <p style={{ ...muted, margin: "8px 0 12px", wordBreak: "break-all" }}>{url}</p>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <Btn disabled={!qr} onClick={print}>🖨️ Print poster</Btn>
+            <Btn kind="ghost" disabled={!qr} onClick={download}>⬇ Download QR</Btn>
+            <Btn kind="ghost" onClick={copy}>Copy link</Btn>
+          </div>
+          {url.includes("localhost") && <p style={{ ...muted, margin: "10px 0 0", color: "#8a6410" }}>This is a localhost link — print the QR from the live (Vercel) admin so customers&apos; phones can open it.</p>}
+        </div>
+      </div>
+    </Panel>
   );
 }
 
