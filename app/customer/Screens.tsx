@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { BrandMark } from "../components/Brand";
 import {
-  AcIcon, BellIcon, ChevronRight, PinIcon, ClockIcon, EditIcon, HelpIcon, HistoryIcon, InfoIcon, LogoutIcon, ReceiptIcon, ShieldIcon, WrenchIcon,
+  AcIcon, BellIcon, ChevronRight, PinIcon, ClockIcon, EditIcon, GiftIcon, HelpIcon, HistoryIcon, InfoIcon, LogoutIcon, ReceiptIcon, ShieldIcon, WrenchIcon,
 } from "../components/icons";
 import { AcForm, AcHistory, AcSpecs, EMPTY_AC, JobPill, MapMock, type AcDraft } from "../components/service";
 import { AppHeader, Avatar, BannerCarousel, Empty, Footer, GoldTiles, Hello, PageHeader, Pill, PrimaryButton, SectionHead, Tabs, card, iconBtn, sectionTitle, small } from "../components/ui";
@@ -16,16 +16,19 @@ import { ProfileForm, profileValid, type ProfileDraft } from "./Onboard";
 import { compressorEnd, warrantyEnd, warrantyState } from "../lib/sales";
 import { LocationDetails } from "./SiteForm";
 import { ExploreMore } from "./SpareParts";
+import { PointsCard } from "./Rewards";
+import { balanceOf, rulesOf } from "../lib/loyalty";
 
 const myJobs = (db: Db, me: Customer) => db.jobs.filter((j) => j.customerId === me.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 const serviceDue = (db: Db, ac: AcUnit) => { const s = acSummary(db, ac.id); return !s.lastService || daysBetween(s.lastService, today()) >= db.settings.reminderDays; };
 
 /* ───────────────────────── Home ───────────────────────── */
 
-export function HomeScreen({ db, me, unread, onBook, onOpenJob, onOpenAc, onAddAc, onNotifications, onAmc, onAllJobs, onSizing, flash }: {
+export function HomeScreen({ db, me, unread, onBook, onOpenJob, onOpenAc, onAddAc, onNotifications, onAmc, onAllJobs, onSizing, onRewards, flash }: {
   db: Db; me: Customer; unread: number; onBook: (acId?: string) => void; onOpenJob: (id: string) => void; onOpenAc: (id: string) => void;
-  onAddAc: () => void; onNotifications: () => void; onAmc: () => void; onAllJobs: () => void; onSizing?: () => void; flash?: (m: string) => void;
+  onAddAc: () => void; onNotifications: () => void; onAmc: () => void; onAllJobs: () => void; onSizing?: () => void; onRewards?: () => void; flash?: (m: string) => void;
 }) {
+  const rewardsOn = !!onRewards && rulesOf(db.loyaltyRules).enabled;
   const jobs = myJobs(db, me);
   const acs = db.acs.filter((a) => a.customerId === me.id);
   const active = jobs.filter((j) => isOpen(j) || (j.invoice && jobTotals(j, db.settings).due > 0));
@@ -55,6 +58,8 @@ export function HomeScreen({ db, me, unread, onBook, onOpenJob, onOpenAc, onAddA
       ]} />
 
       <div style={{ padding: "0 16px" }}>
+        {/* Loyalty: review / follow us and earn points — managed in Admin → Loyalty Rewards */}
+        {rewardsOn && <div style={{ marginTop: 14 }}><PointsCard db={db} me={me} onOpen={onRewards} compact /></div>}
         {/* Things waiting on the customer */}
         {needsApproval.map((j) => (
           <ActionCard key={`a${j.id}`} tone="gold" title="Quotation waiting for your approval" body={`${j.quote?.no} · ${inr(jobTotals(j, db.settings).total)} · ${db.acs.find((a) => a.id === j.acId)?.application} AC`} cta="Review" onClick={() => onOpenJob(j.id)} />
@@ -282,7 +287,7 @@ export function AcEditPage({ initial, title, onBack, onSave }: { initial?: AcDra
 
 /* ───────────────────────── Profile & account ───────────────────────── */
 
-export type ProfileKey = "edit" | "acs" | "bookings" | "amc" | "payments" | "notifications" | "help" | "about";
+export type ProfileKey = "edit" | "acs" | "bookings" | "amc" | "payments" | "rewards" | "notifications" | "help" | "about";
 
 export function ProfileScreen({ db, me, unread, onMenu, onLogout }: { db: Db; me: Customer; unread: number; onMenu: (k: ProfileKey) => void; onLogout: () => void; onReset?: () => void }) {
   const jobs = myJobs(db, me);
@@ -293,6 +298,7 @@ export function ProfileScreen({ db, me, unread, onMenu, onLogout }: { db: Db; me
     { k: "bookings", label: "Service history", Icon: HistoryIcon },
     { k: "amc", label: "AMC plan", Icon: ShieldIcon },
     { k: "payments", label: "Payments & invoices", Icon: ReceiptIcon },
+    ...(rulesOf(db.loyaltyRules).enabled ? [{ k: "rewards" as const, label: `Rewards · ${balanceOf(db.loyaltyLedger, me.id)} points`, Icon: GiftIcon }] : []),
     { k: "notifications", label: "Notifications", Icon: BellIcon, badge: unread },
     { k: "help", label: "Help & support", Icon: HelpIcon },
     { k: "about", label: "About Pushpak", Icon: InfoIcon },

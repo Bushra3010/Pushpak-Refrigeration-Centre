@@ -9,6 +9,7 @@
 
 import type { RepairEntry } from "./repair";
 import type { PartEnquiry, PromoBanner } from "./promo";
+import type { LoyaltyClaim, LoyaltyRules, LoyaltyTask, LoyaltyTxn } from "./loyalty";
 import type { ShiftingInspection } from "./shifting";
 import type { SampleEnquiry } from "./samples";
 import type { CallLog, FieldRules, ServiceCategory } from "./field";
@@ -370,6 +371,11 @@ export interface Db {
   /** "Explore More at Pushpak" spare-parts banners + enquiries (app/lib/promo.ts) */
   promoBanners?: PromoBanner[];
   partEnquiries?: PartEnquiry[];
+  /** Loyalty Rewards — earn points for Google review / Instagram / Facebook follow (app/lib/loyalty.ts) */
+  loyaltyTasks?: LoyaltyTask[];
+  loyaltyClaims?: LoyaltyClaim[];
+  loyaltyLedger?: LoyaltyTxn[];
+  loyaltyRules?: LoyaltyRules;
   /** AC shifting — pre-removal inspections (app/lib/shifting.ts) */
   inspections?: ShiftingInspection[];
   inspectionRules?: { faultPhotoRequired: boolean };

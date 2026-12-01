@@ -12,6 +12,7 @@ const paths: Record<string, string> = {
   reports: "M4 3v18h17 M8 16v-5 M13 16V6 M18 16V9",
   timesheets: "M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20 M12 6v6l4 3",
   calculators: "M5 2h14v20H5z M8 5h8v4H8z M8 13h1 M15 13h1 M8 17h1 M15 17h1",
+  loyalty: "M3 8h18v4H3z M5 12v9h14v-9 M12 8v13 M12 8C10 4 6.5 4 6.5 6S10 8 12 8 M12 8c2-4 5.5-4 5.5-2S14 8 12 8",
 };
 export function WorkspaceIcon({ name }: { name: string }) {
   const path = paths[name] ?? (name.includes("profit") || name === "growth" ? "M3 18l6-6 4 3 8-11 M15 4h6v6" : "M5 3h14v18H5z M8 8h8 M8 12h8 M8 16h5");

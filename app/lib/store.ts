@@ -27,6 +27,7 @@ import { missingOf, rentalCalc, returnProblem, validateIssue, validateRental, va
 import { EXPIRY_ALERT_DAYS, duplicateSerial, validateSale, warrantyEnd, type AcSale, type SaleDraft, type WarrantyClaim } from "./sales";
 import { visitProblems, type SiteVisit, type SiteVisitDraft } from "./sitevisit";
 import { validateBanner, validateEnquiry, type BannerDraft, type EnquiryStatus, type PartEnquiry, type PromoBanner } from "./promo";
+import { balanceOf, rulesOf, taskState, validateClaim, validateRedeem, validateTask, type LoyaltyRules, type LoyaltyTxn, type TaskDraft } from "./loyalty";
 
 const KEY = "prc:db:v1";
 const sample = () => withFinanceSeed(seedDb());
@@ -1121,6 +1122,149 @@ export function setEnquiryStatus(id: string, status: EnquiryStatus, note: string
     audit(d, by, "Spare part enquiry status", `${id} → ${status}`);
   });
   return err;
+}
+
+/* ───────────────────────── Loyalty Rewards (Google review / Instagram / Facebook follow) ───────────────────────── */
+
+function creditPoints(d: Db, t: Omit<LoyaltyTxn, "id" | "at">) {
+  (d.loyaltyLedger ??= []).unshift({ ...t, id: `lx${uid()}`, at: nowIso() });
+}
+
+/** Customer says "I've done it" for a task, with proof. Goes to the office for checking (or straight in on auto-approve). */
+export function submitLoyaltyClaim(customerId: string, taskId: string, proof: { handle: string; screenshot: string | null }, by: string): { id: string; approved: boolean } | { error: string } {
+  const snap = getSnapshot();
+  const rules = rulesOf(snap.loyaltyRules);
+  const t = snap.loyaltyTasks?.find((x) => x.id === taskId);
+  if (!rules.enabled) return { error: "Rewards are switched off right now." };
+  if (!t || !t.enabled) return { error: "This reward is not available any more." };
+  const st = taskState(snap.loyaltyClaims, customerId, taskId);
+  if (st === "pending") return { error: "Already sent — the office is checking it." };
+  if (st === "done") return { error: "You have already earned points for this." };
+  const err = validateClaim(t, proof);
+  if (err) return { error: err };
+  let id = "";
+  mutate((d) => {
+    d.loyaltyClaims ??= [];
+    id = `LR-${d.loyaltyClaims.reduce((m, x) => Math.max(m, Number(x.id.slice(3)) || 1000), 1000) + 1}`;
+    const at = nowIso();
+    const c = { id, at, customerId, taskId, kind: t.kind, taskTitle: t.title, points: t.points, handle: proof.handle.trim(), screenshot: proof.screenshot, status: "Pending" as const };
+    d.loyaltyClaims.unshift(c);
+    if (rules.autoApprove) {
+      Object.assign(c, { status: "Approved", decidedAt: at, decidedBy: "Auto-approve" });
+      creditPoints(d, { customerId, points: t.points, type: "Earned", text: t.title, ref: id, by: "Auto-approve" });
+      notify(d, `customer:${customerId}`, `+${t.points} points earned 🎉`, `${t.title} — thank you! Use your points on your next service.`);
+    } else {
+      notify(d, `customer:${customerId}`, "Reward claim received", `${t.title} · ${t.points} points will be added after a quick check. Ref ${id}.`);
+    }
+    notify(d, "admin", `Reward claim · ${t.title}`, `${custName(d, customerId)}${proof.handle.trim() ? ` (${proof.handle.trim()})` : ""} — ${t.points} points${rules.autoApprove ? " (auto-approved)" : ", check and approve"}`);
+    audit(d, by, "Reward claimed", `${id} · ${t.title} · ${t.points} pts`);
+  });
+  return { id, approved: rules.autoApprove };
+}
+
+/** Office checks the screenshot / page and approves (points credited) or rejects (customer can try again). */
+export function decideLoyaltyClaim(id: string, approve: boolean, note: string, by: string): Err {
+  let err: string | null = null;
+  mutate((d) => {
+    const c = d.loyaltyClaims?.find((x) => x.id === id);
+    if (!c) { err = "Claim not found."; return; }
+    if (c.status !== "Pending") { err = `Already ${c.status.toLowerCase()}.`; return; }
+    if (!approve && !note.trim()) { err = "Write a reason so the customer knows what to fix."; return; }
+    Object.assign(c, { status: approve ? "Approved" : "Rejected", decidedAt: nowIso(), decidedBy: by, note: note.trim() || undefined });
+    if (approve) {
+      creditPoints(d, { customerId: c.customerId, points: c.points, type: "Earned", text: c.taskTitle, ref: c.id, by });
+      notify(d, `customer:${c.customerId}`, `+${c.points} points earned 🎉`, `${c.taskTitle} — thank you! Use your points on your next service.`);
+    } else {
+      notify(d, `customer:${c.customerId}`, "Reward claim not approved", `${c.taskTitle}: ${note.trim()}. You can send it again from Rewards.`);
+    }
+    audit(d, by, approve ? "Reward approved" : "Reward rejected", `${id} · ${custName(d, c.customerId)} · ${c.taskTitle}${note.trim() ? ` · ${note.trim()}` : ""}`);
+  });
+  return err;
+}
+
+/** Spend points as a discount on a bill (office). */
+export function redeemPoints(customerId: string, points: number, ref: string, by: string): Err {
+  const snap = getSnapshot();
+  const rules = rulesOf(snap.loyaltyRules);
+  const err = validateRedeem(balanceOf(snap.loyaltyLedger, customerId), points, rules);
+  if (err) return err;
+  mutate((d) => {
+    const rupees = points * rules.rupeePerPoint;
+    creditPoints(d, { customerId, points: -points, type: "Redeemed", text: `Redeemed for ${inr(rupees)} off${ref.trim() ? ` · ${ref.trim()}` : ""}`, ref: ref.trim() || undefined, by });
+    notify(d, `customer:${customerId}`, `${points} points redeemed`, `${inr(rupees)} discount applied${ref.trim() ? ` on ${ref.trim()}` : ""}. Balance ${balanceOf(d.loyaltyLedger, customerId)} points.`);
+    audit(d, by, "Points redeemed", `${custName(d, customerId)} · ${points} pts = ${inr(rupees)}${ref.trim() ? ` · ${ref.trim()}` : ""}`);
+  });
+  return null;
+}
+
+/** Manual bonus (+) or correction (−) with a reason. */
+export function adjustPoints(customerId: string, delta: number, reason: string, by: string): Err {
+  if (!Number.isInteger(delta) || delta === 0) return "Enter the points to add (+) or remove (−).";
+  if (!reason.trim()) return "Write a reason.";
+  const bal = balanceOf(getSnapshot().loyaltyLedger, customerId);
+  if (bal + delta < 0) return `Balance is only ${bal} points.`;
+  mutate((d) => {
+    creditPoints(d, { customerId, points: delta, type: "Adjusted", text: reason.trim(), by });
+    if (delta > 0) notify(d, `customer:${customerId}`, `+${delta} bonus points 🎁`, reason.trim());
+    audit(d, by, "Points adjusted", `${custName(d, customerId)} · ${delta > 0 ? "+" : ""}${delta} · ${reason.trim()}`);
+  });
+  return null;
+}
+
+export function addLoyaltyTask(t: TaskDraft, by: string): { id: string } | { error: string } {
+  const err = validateTask(t);
+  if (err) return { error: err };
+  let id = "";
+  mutate((d) => {
+    d.loyaltyTasks ??= [];
+    id = `lt${++d.seq}`;
+    const order = d.loyaltyTasks.reduce((m, x) => Math.max(m, x.order), 0) + 1;
+    d.loyaltyTasks.push({ ...t, url: t.url.trim(), id, order, updatedAt: nowIso(), updatedBy: by });
+    audit(d, by, "Reward task added", `${t.title} · ${t.points} pts`);
+  });
+  return { id };
+}
+
+export function updateLoyaltyTask(id: string, patch: Partial<TaskDraft>, by: string): Err {
+  let err: string | null = null;
+  mutate((d) => {
+    const t = d.loyaltyTasks?.find((x) => x.id === id);
+    if (!t) { err = "Task not found."; return; }
+    err = validateTask({ ...t, ...patch });
+    if (err) return;
+    Object.assign(t, patch, patch.url !== undefined ? { url: patch.url.trim() } : {}, { updatedAt: nowIso(), updatedBy: by });
+    audit(d, by, patch.enabled !== undefined && Object.keys(patch).length === 1 ? (patch.enabled ? "Reward task enabled" : "Reward task disabled") : "Reward task edited", t.title);
+  });
+  return err;
+}
+
+export function deleteLoyaltyTask(id: string, by: string): Err {
+  let err: string | null = null;
+  mutate((d) => {
+    const t = d.loyaltyTasks?.find((x) => x.id === id);
+    if (!t) { err = "Task not found."; return; }
+    d.loyaltyTasks = d.loyaltyTasks!.filter((x) => x.id !== id);
+    audit(d, by, "Reward task deleted", t.title);
+  });
+  return err;
+}
+
+export function moveLoyaltyTask(id: string, dir: -1 | 1, by: string) {
+  mutate((d) => {
+    const list = (d.loyaltyTasks ?? []).sort((a, b) => a.order - b.order);
+    const i = list.findIndex((x) => x.id === id), j = i + dir;
+    if (i < 0 || j < 0 || j >= list.length) return;
+    [list[i].order, list[j].order] = [list[j].order, list[i].order];
+    audit(d, by, "Reward task reordered", `${list[i].title} moved ${dir < 0 ? "up" : "down"}`);
+  });
+}
+
+export function setLoyaltyRules(patch: Partial<LoyaltyRules>, by: string): Err {
+  const next = { ...rulesOf(getSnapshot().loyaltyRules), ...patch };
+  if (!(next.rupeePerPoint > 0) || next.rupeePerPoint > 100) return "₹ value per point must be between 0.01 and 100.";
+  if (!Number.isInteger(next.minRedeem) || next.minRedeem < 1) return "Minimum redeem must be at least 1 point.";
+  mutate((d) => { d.loyaltyRules = next; audit(d, by, "Reward rules changed", Object.keys(patch).join(", ")); });
+  return null;
 }
 
 /** Customer changes the service address before the technician sets out. */

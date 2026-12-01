@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { BookService } from "./customer/Booking";
 import { SizingPage } from "./customer/Sizing";
 import { AccessoriesPage } from "./customer/Accessories";
+import { RewardsPage } from "./customer/Rewards";
 import { CustomerJobPage, InvoicePage } from "./customer/JobPage";
 import { LoginScreen, SignupFlow, SplashScreen } from "./customer/Onboard";
 import {
@@ -31,7 +32,8 @@ type Detail =
   | { k: "payments" }
   | { k: "info"; which: "help" | "about" }
   | { k: "sizing" }
-  | { k: "accessories" };
+  | { k: "accessories" }
+  | { k: "rewards" };
 
 const readSession = () => { try { return localStorage.getItem(SESSION_KEY); } catch { return null; } };
 const writeSession = (id: string | null) => { try { if (id) localStorage.setItem(SESSION_KEY, id); else localStorage.removeItem(SESSION_KEY); } catch { /* storage blocked */ } };
@@ -106,7 +108,7 @@ export default function CustomerApp() {
     if (k === "acs") return goTab("acs");
     const map: Record<Exclude<ProfileKey, "acs">, Detail> = {
       edit: { k: "editProfile" }, bookings: { k: "bookings" }, amc: { k: "amc" }, payments: { k: "payments" },
-      notifications: { k: "notifications" }, help: { k: "info", which: "help" }, about: { k: "info", which: "about" },
+      notifications: { k: "notifications" }, rewards: { k: "rewards" }, help: { k: "info", which: "help" }, about: { k: "info", which: "about" },
     };
     push(map[k]);
   };
@@ -173,12 +175,13 @@ export default function CustomerApp() {
         {detail?.k === "info" && <InfoPage which={detail.which} db={db} onBack={back} />}
         {detail?.k === "sizing" && <SizingPage db={db} me={me} onBack={back} onBook={() => push({ k: "book" })} onAccessories={() => push({ k: "accessories" })} flash={flash} />}
         {detail?.k === "accessories" && <AccessoriesPage onBack={back} />}
+        {detail?.k === "rewards" && <RewardsPage db={db} me={me} onBack={back} flash={flash} />}
 
         {/* ── Tabs ── */}
         {!detail && tab === "home" && (
           <HomeScreen db={db} me={me} unread={unread} onBook={(acId) => push({ k: "book", acId })} onOpenJob={(id) => push({ k: "job", id })}
             onOpenAc={(id) => push({ k: "ac", id })} onAddAc={() => push({ k: "addAc" })} onNotifications={() => push({ k: "notifications" })}
-            onAmc={() => push({ k: "amc" })} onAllJobs={() => goTab("bookings")} onSizing={() => push({ k: "sizing" })} flash={flash} />
+            onAmc={() => push({ k: "amc" })} onAllJobs={() => goTab("bookings")} onSizing={() => push({ k: "sizing" })} onRewards={() => push({ k: "rewards" })} flash={flash} />
         )}
         {!detail && tab === "acs" && <AcsScreen db={db} me={me} onOpenAc={(id) => push({ k: "ac", id })} onAddAc={() => push({ k: "addAc" })} />}
         {!detail && tab === "bookings" && <BookingsScreen db={db} me={me} onOpenJob={(id) => push({ k: "job", id })} onBook={() => push({ k: "book" })} />}

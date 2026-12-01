@@ -21,6 +21,7 @@ import { PayrollSection } from "./Payroll";
 import { ProfitSection, TechProfitSection } from "./Profit";
 import { RepairsSection } from "./Repairs";
 import { PromoSection } from "./Promo";
+import { LoyaltySection } from "./Loyalty";
 import { ShiftingSection } from "./Shifting";
 import { SamplesSection } from "./Samples";
 import { LpgSection, RentSection, TasksPanel, TasksSection, WelfarePeriodPanel } from "./Welfare";
@@ -33,7 +34,7 @@ import { needsAttention, rentalOverdue } from "../lib/tools";
 
 export type Section = "dashboard" | "jobs" | "customers" | "acs" | "technicians" | "inventory" | "quotations" | "billing" | "growth" | "reports" | "notifications" | "audit" | "settings"
   | "profit" | "techprofit" | "payroll" | "expenses" | "timesheets" | "calculators" | "costrules" | "repairs" | "promo" | "shifting" | "samples"
-  | "lpg" | "rent" | "stafftasks" | "shoptools" | "toolrent" | "sales" | "sitevisits";
+  | "lpg" | "rent" | "stafftasks" | "shoptools" | "toolrent" | "sales" | "sitevisits" | "loyalty";
 
 const NAV: { group: string; items: { id: Section; label: string; icon: string; roles: Role[] }[] }[] = [
   { group: "Overview", items: [{ id: "dashboard", label: "Dashboard", icon: "▦", roles: ["Admin", "Service Coordinator", "Accounts"] }] },
@@ -72,6 +73,7 @@ const NAV: { group: string; items: { id: Section; label: string; icon: string; r
   ] },
   { group: "Growth", items: [
     { id: "growth", label: "AMC & Upsell", icon: "📈", roles: ["Admin", "Service Coordinator"] },
+    { id: "loyalty", label: "Loyalty Rewards", icon: "🎁", roles: ["Admin", "Service Coordinator"] },
     { id: "promo", label: "Spare Parts Promo", icon: "🛒", roles: ["Admin", "Service Coordinator"] },
     { id: "reports", label: "Reports", icon: "📊", roles: ["Admin", "Accounts"] },
   ] },
@@ -91,6 +93,7 @@ const TITLES: Record<Section, string> = {
   timesheets: "Time Sheets", calculators: "Copper Pipe & Tonnage Calculators", costrules: "Cost & Calculation Rules",
   repairs: "Repair Register — PCB Board · Stabilizer · Indoor Coil",
   promo: "Spare Parts Promo — Explore More at Pushpak",
+  loyalty: "Loyalty Rewards — Google reviews, Instagram & Facebook follows",
   shifting: "AC Shifting — Pre-Removal Inspections",
   samples: "Sample Enquiries — customer spare-part samples",
   sales: "AC Sales & Warranty — from sale to warranty expiry and every service after",
@@ -157,6 +160,7 @@ export default function AdminApp() {
     expenses: db.expenses.filter((e) => e.status === "Pending").length,
     repairs: (db.repairs ?? []).filter((r) => r.status !== "Repaired" && r.status !== "Returned").length,
     promo: (db.partEnquiries ?? []).filter((e) => e.status === "New").length,
+    loyalty: (db.loyaltyClaims ?? []).filter((c) => c.status === "Pending").length,
     samples: (db.samples ?? []).filter((x) => x.status !== "Closed" && x.customerDue <= today()).length,
     sales: (db.acSales ?? []).filter((x) => x.install.status === "Pending" || warrantyState(x, today()) === "Expiring Soon").length,
     sitevisits: (db.siteVisits ?? []).filter((v) => v.status === "Submitted").length,
@@ -266,6 +270,7 @@ export default function AdminApp() {
             {current === "samples" && <SamplesSection db={db} who={who} notify={notify} />}
             {current === "shifting" && <ShiftingSection db={db} who={who} notify={notify} />}
             {current === "promo" && <PromoSection db={db} who={who} notify={notify} />}
+            {current === "loyalty" && <LoyaltySection db={db} who={who} notify={notify} />}
             {current === "repairs" && <RepairsSection db={db} who={who} notify={notify} />}
             {current === "costrules" && <CostRulesSection key={JSON.stringify(db.fin)} db={db} who={who} notify={notify} />}
 
