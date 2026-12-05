@@ -4,6 +4,8 @@
  * Points are spent as a discount on a service bill (office redeems them).
  * Admin controls the tasks (link, points, on/off, order) and the rules (₹ per point, minimum). */
 
+import { SHOP_LINKS } from "./scratch";
+
 export const LOYALTY_KINDS = ["google_review", "instagram", "facebook", "youtube", "whatsapp", "custom"] as const;
 export type LoyaltyKind = (typeof LOYALTY_KINDS)[number];
 export const LOYALTY_KIND_LABEL: Record<LoyaltyKind, string> = {
@@ -14,7 +16,7 @@ export const LOYALTY_ICON: Record<LoyaltyKind, string> = {
 };
 /** Button text on the customer's task card. */
 export const LOYALTY_CTA: Record<LoyaltyKind, string> = {
-  google_review: "Write review", instagram: "Follow", facebook: "Follow page", youtube: "Subscribe", whatsapp: "Open WhatsApp", custom: "Open",
+  google_review: "Write review", instagram: "Follow", facebook: "Follow page", youtube: "Subscribe", whatsapp: "Join channel", custom: "Open",
 };
 
 export interface LoyaltyTask {
@@ -131,11 +133,36 @@ export function seedLoyaltyTasks(now: string): LoyaltyTask[] {
   const T = (id: string, order: number, kind: LoyaltyKind, title: string, subtitle: string, url: string, points: number, enabled = true): LoyaltyTask =>
     ({ id, order, kind, title, subtitle, url, points, needsScreenshot: true, askHandle: true, enabled, updatedAt: now, updatedBy: "Admin" });
   return [
-    T("lt1", 1, "google_review", "Review us on Google", "Rate Pushpak Refrigeration Centre and write a few words about our service.", PLACEHOLDER_URLS[0], 100),
-    T("lt2", 2, "instagram", "Follow us on Instagram", "Follow our Instagram page for AC tips and offers.", PLACEHOLDER_URLS[1], 50),
-    T("lt3", 3, "facebook", "Follow us on Facebook", "Like and follow the Pushpak Facebook page.", PLACEHOLDER_URLS[2], 50),
-    T("lt4", 4, "youtube", "Subscribe on YouTube", "Subscribe to our channel for AC care videos.", PLACEHOLDER_URLS[3], 30, false),
+    T("lt1", 1, "google_review", "Review us on Google", "Rate Pushpak Refrigeration Centre and write a few words about our service.", SHOP_LINKS.google_review, 100),
+    T("lt2", 2, "instagram", "Follow us on Instagram", "Follow our Instagram page for AC tips and offers.", SHOP_LINKS.instagram, 50),
+    WA(now, 3),
+    T("lt3", 4, "facebook", "Follow us on Facebook", "Like and follow the Pushpak Facebook page.", PLACEHOLDER_URLS[2], 50, false),
+    T("lt4", 5, "youtube", "Subscribe on YouTube", "Subscribe to our channel for AC care videos.", PLACEHOLDER_URLS[3], 30, false),
   ];
+}
+
+const WA = (now: string, order: number): LoyaltyTask => ({
+  id: "lt5", order, kind: "whatsapp", title: "Join our WhatsApp channel", subtitle: "Get offers, service reminders and AC tips on WhatsApp.",
+  url: SHOP_LINKS.whatsapp, points: 50, needsScreenshot: true, askHandle: false, enabled: true, updatedAt: now, updatedBy: "Admin",
+});
+
+/** One-time fix for saved data: put the shop's real Google / Instagram links in place of placeholders,
+ * add the WhatsApp channel task, and hide Facebook while it still has no real link. */
+export function applyShopLinks(tasks: LoyaltyTask[], now: string): LoyaltyTask[] {
+  const out = tasks.map((t) => {
+    if (!isPlaceholderUrl(t.url)) return t;
+    if (t.kind === "google_review") return { ...t, url: SHOP_LINKS.google_review, updatedAt: now };
+    if (t.kind === "instagram") return { ...t, url: SHOP_LINKS.instagram, updatedAt: now };
+    if (t.kind === "whatsapp") return { ...t, url: SHOP_LINKS.whatsapp, updatedAt: now };
+    if (t.kind === "facebook" && t.enabled) return { ...t, enabled: false, updatedAt: now };
+    return t;
+  });
+  if (!out.some((t) => t.kind === "whatsapp")) {
+    const ig = out.find((t) => t.kind === "instagram");
+    const order = ig ? ig.order + 0.5 : out.reduce((m, t) => Math.max(m, t.order), 0) + 1;
+    out.push({ ...WA(now, order), id: out.some((t) => t.id === "lt5") ? `lt5-${out.length}` : "lt5" });
+  }
+  return out.sort((a, b) => a.order - b.order).map((t, i) => ({ ...t, order: i + 1 }));
 }
 
 /** Sample records for "Load sample data" (customers c1, c2 from the seed). */

@@ -17,6 +17,7 @@ import { compressorEnd, warrantyEnd, warrantyState } from "../lib/sales";
 import { LocationDetails } from "./SiteForm";
 import { ExploreMore } from "./SpareParts";
 import { PointsCard } from "./Rewards";
+import { ScratchTeaser } from "./ScratchWin";
 import { balanceOf, rulesOf } from "../lib/loyalty";
 
 const myJobs = (db: Db, me: Customer) => db.jobs.filter((j) => j.customerId === me.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
@@ -24,9 +25,9 @@ const serviceDue = (db: Db, ac: AcUnit) => { const s = acSummary(db, ac.id); ret
 
 /* ───────────────────────── Home ───────────────────────── */
 
-export function HomeScreen({ db, me, unread, onBook, onOpenJob, onOpenAc, onAddAc, onNotifications, onAmc, onAllJobs, onSizing, onRewards, flash }: {
+export function HomeScreen({ db, me, unread, onBook, onOpenJob, onOpenAc, onAddAc, onNotifications, onAmc, onAllJobs, onSizing, onRewards, onScratch, flash }: {
   db: Db; me: Customer; unread: number; onBook: (acId?: string) => void; onOpenJob: (id: string) => void; onOpenAc: (id: string) => void;
-  onAddAc: () => void; onNotifications: () => void; onAmc: () => void; onAllJobs: () => void; onSizing?: () => void; onRewards?: () => void; flash?: (m: string) => void;
+  onAddAc: () => void; onNotifications: () => void; onAmc: () => void; onAllJobs: () => void; onSizing?: () => void; onRewards?: () => void; onScratch?: () => void; flash?: (m: string) => void;
 }) {
   const rewardsOn = !!onRewards && rulesOf(db.loyaltyRules).enabled;
   const jobs = myJobs(db, me);
@@ -60,6 +61,7 @@ export function HomeScreen({ db, me, unread, onBook, onOpenJob, onOpenAc, onAddA
       <div style={{ padding: "0 16px" }}>
         {/* Loyalty: review / follow us and earn points — managed in Admin → Loyalty Rewards */}
         {rewardsOn && <div style={{ marginTop: 14 }}><PointsCard db={db} me={me} onOpen={onRewards} compact /></div>}
+        {onScratch && <ScratchTeaser db={db} phone={me.phone} onOpen={onScratch} />}
         {/* Things waiting on the customer */}
         {needsApproval.map((j) => (
           <ActionCard key={`a${j.id}`} tone="gold" title="Quotation waiting for your approval" body={`${j.quote?.no} · ${inr(jobTotals(j, db.settings).total)} · ${db.acs.find((a) => a.id === j.acId)?.application} AC`} cta="Review" onClick={() => onOpenJob(j.id)} />

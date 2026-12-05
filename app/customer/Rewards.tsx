@@ -8,6 +8,7 @@ import {
   LOYALTY_CTA, LOYALTY_ICON, balanceOf, claimFor, earnedOf, liveTasks, rulesOf, taskState, validateClaim, type LoyaltyTask, type TaskState,
 } from "../lib/loyalty";
 import { submitLoyaltyClaim } from "../lib/store";
+import { ScratchTeaser } from "./ScratchWin";
 
 /* Customer → Rewards: earn loyalty points for a Google review and following Pushpak on
  * Instagram / Facebook. Tasks, links and points come from Admin → Loyalty Rewards. */
@@ -49,7 +50,7 @@ export function PointsCard({ db, me, onOpen, compact }: { db: Db; me: Customer; 
   );
 }
 
-export function RewardsPage({ db, me, onBack, flash }: { db: Db; me: Customer; onBack: () => void; flash: (m: string) => void }) {
+export function RewardsPage({ db, me, onBack, flash, onScratch }: { db: Db; me: Customer; onBack: () => void; flash: (m: string) => void; onScratch?: () => void }) {
   const rules = rulesOf(db.loyaltyRules);
   const tasks = liveTasks(db.loyaltyTasks);
   const ledger = (db.loyaltyLedger ?? []).filter((t) => t.customerId === me.id);
@@ -70,6 +71,7 @@ export function RewardsPage({ db, me, onBack, flash }: { db: Db; me: Customer; o
       <PageHeader title="Rewards" sub="Earn points · save on service" onBack={onBack} />
       <div style={{ padding: "0 16px" }}>
         <PointsCard db={db} me={me} />
+        {onScratch && <ScratchTeaser db={db} phone={me.phone} onOpen={onScratch} />}
         <p style={{ ...small, marginTop: 8 }}>Total earned {earnedOf(db.loyaltyLedger, me.id)} points · 1 point = {inr(rules.rupeePerPoint)}</p>
 
         <SectionHead title="Earn points" />

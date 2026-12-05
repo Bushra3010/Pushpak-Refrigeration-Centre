@@ -11,7 +11,8 @@ import { DEFAULT_TONNAGE_COEFFICIENTS, LEGACY_TONNAGE_BASE } from "./calc/tonnag
 import { DEFAULT_TOOL_SETTINGS } from "./tool-settings";
 import { seedRepairs } from "./repair";
 import { seedPromo } from "./promo";
-import { DEFAULT_LOYALTY_RULES, seedLoyaltyActivity, seedLoyaltyTasks } from "./loyalty";
+import { DEFAULT_LOYALTY_RULES, applyShopLinks, seedLoyaltyActivity, seedLoyaltyTasks } from "./loyalty";
+import { DEFAULT_SCRATCH_RULES, seedScratchCards, seedScratchPrizes } from "./scratch";
 import { seedInspections } from "./shifting";
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -61,6 +62,9 @@ export function withFinanceSeed(db: Db): Db {
   db.loyaltyTasks = seedLoyaltyTasks(`${today}T09:00:00`);
   ({ claims: db.loyaltyClaims, ledger: db.loyaltyLedger } = seedLoyaltyActivity(`${today}T11:30:00`));
   db.loyaltyRules = { ...DEFAULT_LOYALTY_RULES };
+  db.scratchPrizes = seedScratchPrizes();
+  db.scratchCards = seedScratchCards(`${today}T09:00:00`);
+  db.scratchRules = { ...DEFAULT_SCRATCH_RULES };
   db.inspectionRules = { faultPhotoRequired: true };
   db.version = DB_VERSION;
   db.holidays = [{ date: `${today.slice(0, 4)}-08-15`, name: "Independence Day" }, { date: `${today.slice(0, 4)}-10-02`, name: "Gandhi Jayanti" }];
@@ -197,6 +201,8 @@ export function upgradeDb(db: Db): Db {
   if (!Array.isArray(db.inspections)) db = { ...db, inspections: seedInspections(`${isoDay(0)}T10:15:00`), inspectionRules: db.inspectionRules ?? { faultPhotoRequired: true } };
   // loyalty rewards: tasks + rules are setup data; claims / ledger start empty
   if (!Array.isArray(db.loyaltyTasks)) db = { ...db, loyaltyTasks: seedLoyaltyTasks(`${isoDay(0)}T09:00:00`), loyaltyClaims: db.loyaltyClaims ?? [], loyaltyLedger: db.loyaltyLedger ?? [], loyaltyRules: db.loyaltyRules ?? { ...DEFAULT_LOYALTY_RULES } };
+  // scratch & win + the shop's real Google / Instagram / WhatsApp links (one time, keeps admin edits)
+  if (!Array.isArray(db.scratchPrizes)) db = { ...db, loyaltyTasks: applyShopLinks(db.loyaltyTasks ?? [], `${isoDay(0)}T09:00:00`), scratchPrizes: seedScratchPrizes(), scratchCards: db.scratchCards ?? seedScratchCards(`${isoDay(0)}T09:00:00`), scratchRules: db.scratchRules ?? { ...DEFAULT_SCRATCH_RULES } };
   if (!Array.isArray(db.promoBanners)) { const p = seedPromo(`${isoDay(0)}T09:00:00`); db = { ...db, promoBanners: p.banners, partEnquiries: db.partEnquiries ?? p.enquiries }; }
   if (v >= DB_VERSION && db.fin.tools) return db;
   let fin = db.fin;
@@ -220,6 +226,7 @@ export function cleanDb(db: Db): Db {
     acQuotes: [], repairs: [], partEnquiries: [], loyaltyClaims: [], loyaltyLedger: [], inspections: [], samples: [], techPrefs: {},
     cylinders: [], rentPayments: [], staffTasks: [], toolIssues: [], toolRentals: [], acSales: [], siteVisits: [],
     techs: (db.techs ?? []).map((t) => ({ ...t, availability: "Available" })),
+    scratchCards: (db.scratchCards ?? []).filter((c) => c.status === "Unused"),
     clean: true,
   };
 }

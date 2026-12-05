@@ -160,7 +160,7 @@ export default function AdminApp() {
     expenses: db.expenses.filter((e) => e.status === "Pending").length,
     repairs: (db.repairs ?? []).filter((r) => r.status !== "Repaired" && r.status !== "Returned").length,
     promo: (db.partEnquiries ?? []).filter((e) => e.status === "New").length,
-    loyalty: (db.loyaltyClaims ?? []).filter((c) => c.status === "Pending").length,
+    loyalty: (db.loyaltyClaims ?? []).filter((c) => c.status === "Pending").length + (db.scratchCards ?? []).filter((c) => c.status === "Scratched" && c.kind !== "tryagain" && c.kind !== "points").length,
     samples: (db.samples ?? []).filter((x) => x.status !== "Closed" && x.customerDue <= today()).length,
     sales: (db.acSales ?? []).filter((x) => x.install.status === "Pending" || warrantyState(x, today()) === "Expiring Soon").length,
     sitevisits: (db.siteVisits ?? []).filter((v) => v.status === "Submitted").length,

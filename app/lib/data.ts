@@ -10,6 +10,7 @@
 import type { RepairEntry } from "./repair";
 import type { PartEnquiry, PromoBanner } from "./promo";
 import type { LoyaltyClaim, LoyaltyRules, LoyaltyTask, LoyaltyTxn } from "./loyalty";
+import type { ScratchCard, ScratchPrize, ScratchRules } from "./scratch";
 import type { ShiftingInspection } from "./shifting";
 import type { SampleEnquiry } from "./samples";
 import type { CallLog, FieldRules, ServiceCategory } from "./field";
@@ -376,6 +377,10 @@ export interface Db {
   loyaltyClaims?: LoyaltyClaim[];
   loyaltyLedger?: LoyaltyTxn[];
   loyaltyRules?: LoyaltyRules;
+  /** Scratch & Win after a Google review: prizes, generated cards, rules (app/lib/scratch.ts) */
+  scratchPrizes?: ScratchPrize[];
+  scratchCards?: ScratchCard[];
+  scratchRules?: ScratchRules;
   /** AC shifting — pre-removal inspections (app/lib/shifting.ts) */
   inspections?: ShiftingInspection[];
   inspectionRules?: { faultPhotoRequired: boolean };

@@ -11,6 +11,8 @@ import {
   addLoyaltyTask, adjustPoints, decideLoyaltyClaim, deleteLoyaltyTask, moveLoyaltyTask, redeemPoints, setLoyaltyRules, updateLoyaltyTask,
 } from "../lib/store";
 import { Badge, Btn, Filter, Modal, Panel, SearchBox, Stat, Table, fieldLabel, input, muted } from "./kit";
+import { ScratchSection } from "./ScratchAdmin";
+import { isWin, unusedCards } from "../lib/scratch";
 
 /* Admin → Loyalty Rewards: customers earn points for a Google review and following us on
  * Instagram / Facebook. Check each claim's screenshot and approve, manage the tasks and links,
@@ -61,6 +63,12 @@ export function LoyaltySection({ db, who, notify }: { db: Db; who: string; notif
         </div>
       )}
 
+      <RewardsQrPanel db={db} tasks={tasks.filter((t) => t.enabled)} rules={rules} notify={notify} />
+
+      <h2 style={{ margin: "8px 0 -4px", fontSize: 20, fontWeight: 700 }}>🎟️ Scratch & Win</h2>
+      <ScratchSection db={db} who={who} notify={notify} />
+
+      <h2 style={{ margin: "8px 0 -4px", fontSize: 20, fontWeight: 700 }}>⭐ Points for review & follow</h2>
       <Panel title="Reward claims — check & approve" actions={<SearchBox value={q} onChange={setQ} placeholder="Search name, mobile, @handle…" />} pad={false}>
         <div style={{ padding: "12px 16px 0" }}><Filter options={["All", ...CLAIM_STATUSES]} value={f} onChange={setF} counts={counts} /></div>
         <Table<LoyaltyClaim> rowKey={(c) => c.id} rows={rows} empty={f === "Pending" ? "No claims waiting. 🎉" : "No claims here."} cols={[
@@ -107,8 +115,6 @@ export function LoyaltySection({ db, who, notify }: { db: Db; who: string; notif
           ) },
         ]} />
       </Panel>
-
-      <RewardsQrPanel tasks={tasks.filter((t) => t.enabled)} rules={rules} notify={notify} />
 
       <RulesPanel rules={rules} onSave={(r) => { const e = setLoyaltyRules(r, who); notify(e ? `⚠ ${e}` : "Reward rules saved"); }} />
 
@@ -224,10 +230,12 @@ function MemberModal({ c, mode, balance, rules, history, onClose, onSave }: {
 }
 
 /** Shop QR: scanning opens the customer app straight on the Rewards page (after login / sign-up). */
-function RewardsQrPanel({ tasks, rules, notify }: { tasks: LoyaltyTask[]; rules: LoyaltyRules; notify: (m: string) => void }) {
+function RewardsQrPanel({ db, tasks, rules, notify }: { db: Db; tasks: LoyaltyTask[]; rules: LoyaltyRules; notify: (m: string) => void }) {
+  const [target, setTarget] = useState<"Scratch & Win" | "App Rewards">("Scratch & Win");
+  const scratch = target === "Scratch & Win";
   const [url, setUrl] = useState("");
   const [qr, setQr] = useState<string | null>(null);
-  useEffect(() => { setUrl(`${window.location.origin}/?go=rewards`); }, []);
+  useEffect(() => { setUrl(`${window.location.origin}${scratch ? "/reward" : "/?go=rewards"}`); }, [scratch]);
   useEffect(() => {
     if (!url) return;
     QRCode.toDataURL(url, { width: 720, margin: 2, errorCorrectionLevel: "M", color: { dark: "#111111", light: "#ffffff" } }).then(setQr).catch(() => setQr(null));
@@ -236,7 +244,7 @@ function RewardsQrPanel({ tasks, rules, notify }: { tasks: LoyaltyTask[]; rules:
   const download = () => {
     if (!qr) return;
     const a = document.createElement("a");
-    a.href = qr; a.download = "pushpak-rewards-qr.png"; a.click();
+    a.href = qr; a.download = scratch ? "pushpak-scratch-win-qr.png" : "pushpak-rewards-qr.png"; a.click();
   };
   const copy = async () => { try { await navigator.clipboard.writeText(url); notify("Link copied"); } catch { notify("⚠ Could not copy — select the link and copy it"); } };
   const print = () => {
@@ -244,7 +252,10 @@ function RewardsQrPanel({ tasks, rules, notify }: { tasks: LoyaltyTask[]; rules:
     const w = window.open("", "_blank", "width=640,height=900");
     if (!w) { notify("⚠ Allow pop-ups to print the poster"); return; }
     const esc = (x: string) => x.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
-    const rows = tasks.map((t) => `<li><span>${LOYALTY_ICON[t.kind]} ${esc(t.title)}</span><b>+${t.points}</b></li>`).join("");
+    const prizes = [...new Map(unusedCards(db.scratchCards).filter((c) => isWin(c.kind)).sort((a, b) => b.value - a.value).map((c) => [c.label, c])).values()].slice(0, 4);
+    const rows = scratch
+      ? prizes.map((c) => `<li><span>🎁 ${esc(c.label)}</span><b>WIN</b></li>`).join("")
+      : tasks.map((t) => `<li><span>${LOYALTY_ICON[t.kind]} ${esc(t.title)}</span><b>+${t.points}</b></li>`).join("");
     w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Pushpak Rewards QR</title>
 <style>
   @page { size: A5; margin: 10mm; }
@@ -263,24 +274,26 @@ function RewardsQrPanel({ tasks, rules, notify }: { tasks: LoyaltyTask[]; rules:
   .foot { margin: 12px 24px 18px; font-size: 12px; color: #555; text-align: center; }
   @media print { .p { border-width: 3px; } }
 </style></head><body><div class="p">
-  <div class="top"><div class="k">PUSHPAK REFRIGERATION CENTRE</div><h1>Scan &amp; Earn Rewards</h1><p class="sub">Review &amp; follow us — get a discount on your next AC service</p></div>
+  <div class="top"><div class="k">PUSHPAK REFRIGERATION CENTRE</div><h1>${scratch ? "Scan, Review &amp; Scratch to Win!" : "Scan &amp; Earn Rewards"}</h1><p class="sub">${scratch ? "1. Scan &nbsp;2. Name &amp; mobile &nbsp;3. Google review &nbsp;4. Scratch your card" : "Review &amp; follow us — get a discount on your next AC service"}</p></div>
   <img class="qr" src="${qr}" alt="QR code" />
   <p class="scan">📱 Scan with your phone camera</p>
   <ul>${rows}</ul>
-  <p class="foot">1 point = ₹${rules.rupeePerPoint} off · use ${rules.minRedeem}+ points at billing</p>
+  <p class="foot">${scratch ? "One card per mobile number · show your code at billing" : `1 point = ₹${rules.rupeePerPoint} off · use ${rules.minRedeem}+ points at billing`}</p>
 </div><script>window.onload = () => setTimeout(() => window.print(), 300);<\/script></body></html>`);
     w.document.close();
   };
 
   return (
-    <Panel title="Rewards QR — print for your shop / invoice">
+    <Panel title="Rewards QR — print for your shop / invoice" actions={<Filter options={["Scratch & Win", "App Rewards"] as ("Scratch & Win" | "App Rewards")[]} value={target} onChange={setTarget} />}>
       <div style={{ display: "flex", gap: 20, flexWrap: "wrap", alignItems: "center" }}>
         <div style={{ width: 180, height: 180, flexShrink: 0, border: "3px solid var(--gold)", borderRadius: 12, padding: 6, background: "#fff", display: "grid", placeItems: "center" }}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           {qr ? <img src={qr} alt="Rewards QR code" style={{ width: "100%", height: "100%" }} /> : <span style={muted}>Making QR…</span>}
         </div>
         <div style={{ flex: 1, minWidth: 220 }}>
-          <p style={{ margin: 0, fontSize: 14 }}>Customers scan this with their phone camera → the Pushpak app opens on the <b>Rewards</b> page (new customers log in / sign up first, then land there).</p>
+          <p style={{ margin: 0, fontSize: 14 }}>{scratch
+            ? <>Customers scan → enter <b>name + mobile</b> → write a <b>Google review</b> → <b>scratch a card</b> and see their prize. No login needed.</>
+            : <>Customers scan this with their phone camera → the Pushpak app opens on the <b>Rewards</b> page (new customers log in / sign up first, then land there).</>}</p>
           <p style={{ ...muted, margin: "8px 0 12px", wordBreak: "break-all" }}>{url}</p>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             <Btn disabled={!qr} onClick={print}>🖨️ Print poster</Btn>

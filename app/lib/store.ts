@@ -27,6 +27,7 @@ import { missingOf, rentalCalc, returnProblem, validateIssue, validateRental, va
 import { EXPIRY_ALERT_DAYS, duplicateSerial, validateSale, warrantyEnd, type AcSale, type SaleDraft, type WarrantyClaim } from "./sales";
 import { visitProblems, type SiteVisit, type SiteVisitDraft } from "./sitevisit";
 import { validateBanner, validateEnquiry, type BannerDraft, type EnquiryStatus, type PartEnquiry, type PromoBanner } from "./promo";
+import { buildBatch, cardOfPhone, cleanPhone, isWin, scratchRulesOf, unusedCards, validateEntrant, validatePrize, type PrizeDraft, type ScratchCard, type ScratchRules } from "./scratch";
 import { balanceOf, rulesOf, taskState, validateClaim, validateRedeem, validateTask, type LoyaltyRules, type LoyaltyTxn, type TaskDraft } from "./loyalty";
 
 const KEY = "prc:db:v1";
@@ -113,6 +114,13 @@ export function addCustomer(c: NewCustomer, by: string): string {
     id = `c${++d.seq}`;
     d.customers.unshift({ ...c, id, status: c.status ?? "New", createdAt: nowIso(), amc: null });
     audit(d, by, "Customer created", `${c.name} · ${c.phone}`);
+    // Points won on a scratch card before this customer signed up
+    (d.scratchCards ?? []).forEach((x) => {
+      if (x.kind === "points" && x.status !== "Unused" && !x.pointsCredited && x.phone === cleanPhone(c.phone)) {
+        x.customerId = id; x.pointsCredited = true;
+        creditPoints(d, { customerId: id, points: x.value, type: "Earned", text: `Scratch card · ${x.label}`, ref: x.code, by: "Scratch & Win" });
+      }
+    });
   });
   return id;
 }
@@ -1264,6 +1272,138 @@ export function setLoyaltyRules(patch: Partial<LoyaltyRules>, by: string): Err {
   if (!(next.rupeePerPoint > 0) || next.rupeePerPoint > 100) return "₹ value per point must be between 0.01 and 100.";
   if (!Number.isInteger(next.minRedeem) || next.minRedeem < 1) return "Minimum redeem must be at least 1 point.";
   mutate((d) => { d.loyaltyRules = next; audit(d, by, "Reward rules changed", Object.keys(patch).join(", ")); });
+  return null;
+}
+
+/* ───────────────────────── Scratch & Win (after a Google review) ───────────────────────── */
+
+const customerByPhone = (d: Db, phone: string) => {
+  const p = cleanPhone(phone);
+  return d.customers.find((c) => !c.mergedInto && (c.phone === p || c.altPhone === p));
+};
+
+/** Customer gave name + mobile and wrote the review → give them a card (or the one they already have). */
+export function drawScratchCard(name: string, phone: string, by: string): { card: ScratchCard; already: boolean } | { error: string } {
+  const snap = getSnapshot();
+  const rules = scratchRulesOf(snap.scratchRules);
+  if (!rules.enabled) return { error: "Scratch & Win is closed right now." };
+  const err = validateEntrant(name, phone);
+  if (err) return { error: err };
+  const p = cleanPhone(phone);
+  const had = cardOfPhone(snap.scratchCards, p);
+  if (rules.onePerPhone && had) return { card: had, already: true };
+  const pool = unusedCards(snap.scratchCards);
+  if (!pool.length) return { error: "All scratch cards have been given out — please ask the shop. Thank you for your review!" };
+  const pick = pool[Math.floor(Math.random() * pool.length)];
+  let card: ScratchCard | null = null;
+  mutate((d) => {
+    const x = d.scratchCards!.find((c) => c.id === pick.id)!;
+    const cust = customerByPhone(d, p);
+    Object.assign(x, { status: "Scratched", name: name.trim(), phone: p, customerId: cust?.id ?? null, scratchedAt: nowIso() });
+    if (x.kind === "points" && cust) {
+      x.pointsCredited = true;
+      creditPoints(d, { customerId: cust.id, points: x.value, type: "Earned", text: `Scratch card · ${x.label}`, ref: x.code, by: "Scratch & Win" });
+    }
+    if (cust) notify(d, `customer:${cust.id}`, isWin(x.kind) ? `You won: ${x.label} 🎉` : "Thanks for your review!", isWin(x.kind) ? `Scratch card ${x.code}${x.kind === "points" ? " — points added" : " — show this code at billing"}.` : "Better luck next time — follow us for offers.");
+    notify(d, "admin", isWin(x.kind) ? `Scratch card won · ${x.label}` : "Scratch card · try again", `${name.trim()} (${p}) · ${x.code} · after Google review`);
+    audit(d, by, "Scratch card scratched", `${x.code} · ${name.trim()} ${p} · ${x.label}`);
+    card = { ...x };
+  });
+  return { card: card!, already: false };
+}
+
+/** Shop gives the prize: mark the card as used. */
+export function redeemScratchCard(id: string, note: string, by: string): Err {
+  let err: string | null = null;
+  mutate((d) => {
+    const x = d.scratchCards?.find((c) => c.id === id);
+    if (!x) { err = "Card not found."; return; }
+    if (x.status !== "Scratched") { err = x.status === "Unused" ? "This card has not been scratched yet." : "Already redeemed."; return; }
+    if (!isWin(x.kind)) { err = "This card has no prize."; return; }
+    Object.assign(x, { status: "Redeemed", redeemedAt: nowIso(), redeemedBy: by, note: note.trim() || undefined });
+    if (x.customerId) notify(d, `customer:${x.customerId}`, "Scratch card prize used", `${x.label} · ${x.code}`);
+    audit(d, by, "Scratch prize redeemed", `${x.code} · ${x.name} · ${x.label}${note.trim() ? ` · ${note.trim()}` : ""}`);
+  });
+  return err;
+}
+
+export function addScratchPrize(p: PrizeDraft, by: string): { id: string } | { error: string } {
+  const err = validatePrize(p);
+  if (err) return { error: err };
+  let id = "";
+  mutate((d) => {
+    id = `sp${++d.seq}`;
+    (d.scratchPrizes ??= []).push({ ...p, label: p.label.trim(), value: p.kind === "discount" || p.kind === "points" ? p.value : 0, id });
+    audit(d, by, "Scratch prize added", p.label);
+  });
+  return { id };
+}
+
+export function updateScratchPrize(id: string, patch: Partial<PrizeDraft>, by: string): Err {
+  let err: string | null = null;
+  mutate((d) => {
+    const p = d.scratchPrizes?.find((x) => x.id === id);
+    if (!p) { err = "Prize not found."; return; }
+    const next = { ...p, ...patch };
+    err = validatePrize(next);
+    if (err) return;
+    Object.assign(p, patch, { label: next.label.trim(), value: next.kind === "discount" || next.kind === "points" ? next.value : 0 });
+    // Cards not scratched yet show the new text / value
+    (d.scratchCards ?? []).forEach((c) => { if (c.prizeId === id && c.status === "Unused") Object.assign(c, { kind: p.kind, label: p.label, value: p.value }); });
+    audit(d, by, "Scratch prize edited", p.label);
+  });
+  return err;
+}
+
+export function deleteScratchPrize(id: string, by: string): Err {
+  let err: string | null = null;
+  mutate((d) => {
+    const p = d.scratchPrizes?.find((x) => x.id === id);
+    if (!p) { err = "Prize not found."; return; }
+    const unused = (d.scratchCards ?? []).filter((c) => c.prizeId === id && c.status === "Unused").length;
+    d.scratchPrizes = d.scratchPrizes!.filter((x) => x.id !== id);
+    d.scratchCards = (d.scratchCards ?? []).filter((c) => !(c.prizeId === id && c.status === "Unused"));
+    audit(d, by, "Scratch prize deleted", `${p.label}${unused ? ` · ${unused} unused cards removed` : ""}`);
+  });
+  return err;
+}
+
+/** Make a new batch of cards: { prizeId: how many }. Cards are shuffled so prizes come out at random. */
+export function generateScratchCards(mix: Record<string, number>, by: string): { batch: string; count: number } | { error: string } {
+  const snap = getSnapshot();
+  const prizes = (snap.scratchPrizes ?? []).filter((p) => p.enabled);
+  const clean: Record<string, number> = {};
+  for (const p of prizes) { const n = Math.floor(Number(mix[p.id] ?? 0)); if (n < 0) return { error: "Counts cannot be negative." }; if (n) clean[p.id] = n; }
+  const total = Object.values(clean).reduce((a, b) => a + b, 0);
+  if (!total) return { error: "Enter how many cards of each prize to make." };
+  if (total > 2000) return { error: "Make at most 2,000 cards at a time." };
+  let batch = "";
+  mutate((d) => {
+    const cards = (d.scratchCards ??= []);
+    batch = `B${cards.reduce((m, c) => Math.max(m, Number(c.batch.slice(1)) || 0), 0) + 1}`;
+    const start = cards.reduce((m, c) => Math.max(m, Number(c.id.slice(3)) || 1000), 1000) + 1;
+    cards.push(...buildBatch(prizes, clean, batch, start, new Set(cards.map((c) => c.code)), nowIso()));
+    audit(d, by, "Scratch cards generated", `${batch} · ${total} cards · ${prizes.filter((p) => clean[p.id]).map((p) => `${clean[p.id]}× ${p.label}`).join(", ")}`);
+  });
+  return { batch, count: total };
+}
+
+/** Remove cards nobody has scratched yet (all, or one batch). Scratched / redeemed cards stay. */
+export function deleteUnusedCards(batch: string | null, by: string): number {
+  let n = 0;
+  mutate((d) => {
+    const before = (d.scratchCards ?? []).length;
+    d.scratchCards = (d.scratchCards ?? []).filter((c) => !(c.status === "Unused" && (!batch || c.batch === batch)));
+    n = before - d.scratchCards.length;
+    audit(d, by, "Unused scratch cards removed", `${batch ?? "all batches"} · ${n} cards`);
+  });
+  return n;
+}
+
+export function setScratchRules(patch: Partial<ScratchRules>, by: string): Err {
+  const next = { ...scratchRulesOf(getSnapshot().scratchRules), ...patch };
+  if (!next.title.trim()) return "Enter the page title.";
+  mutate((d) => { d.scratchRules = next; audit(d, by, "Scratch & Win settings", Object.keys(patch).join(", ")); });
   return null;
 }
 
